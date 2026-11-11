@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GEO · 实时深度伪造检测台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f172a'/%3E%3Cpath d='M16 6l8 4v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6l8-4z' fill='none' stroke='%2322d3ee' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="logo">◈</span>
+      <div>
+        <h1>GEO · DF</h1>
+        <p>实时深度伪造检测台</p>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-item active" data-view="detect">
+        <span class="ni-icon">◎</span>实时检测
+      </button>
+      <button class="nav-item" data-view="dashboard">
+        <span class="ni-icon">▤</span>实验看板
+      </button>
+    </nav>
+
+    <div class="side-foot">
+      <div class="status-line">
+        <span class="dot" id="status-dot"></span>
+        <span id="status-text">正在连接服务…</span>
+      </div>
+      <p class="side-hint">视觉 + 音频 + GEO 可信评分<br>单模态缺失时自动降级</p>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h2 id="view-title">实时检测</h2>
+        <p id="view-sub">图片 / 视频 / 音频 → 伪造概率 · 融合判决 · GEO 可信评分</p>
+      </div>
+      <div class="chips" id="health-chips"></div>
+    </header>
+
+    <!-- ============================ 实时检测 ============================ -->
+    <section class="view active" id="view-detect">
+      <div class="grid-detect">
+        <section class="card">
+          <div class="card-head">
+            <h3>素材上传</h3>
+            <div class="seg" id="mode-seg">
+              <button class="seg-btn active" data-mode="image">图片</button>
+              <button class="seg-btn" data-mode="video">视频</button>
+              <button class="seg-btn" data-mode="audio">音频</button>
+            </div>
+          </div>
+
+          <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="选择或拖拽文件">
+            <input type="file" id="file-input" hidden>
+            <div class="dz-placeholder" id="dz-placeholder">
+              <div class="dz-icon">⇪</div>
+              <p class="dz-title">拖拽文件到此处，或点击选择</p>
+              <p class="dz-hint" id="dz-hint">支持 JPG / PNG / WebP，单文件 ≤ 200 MB</p>
+            </div>
+            <div class="preview" id="preview" hidden></div>
+          </div>
+
+          <div class="row" id="video-extra" hidden>
+            <label class="field">
+              <span>抽帧数量</span>
+              <input type="range" id="frames-range" min="1" max="16" step="1" value="8">
+              <b id="frames-val">8</b>
+            </label>
+            <label class="file-mini">
+              <span>可选音轨（参与多模态融合）</span>
+              <input type="file" id="audio-input" accept="audio/*">
+            </label>
+            <p class="file-name" id="audio-name"></p>
+          </div>
+
+          <div class="geo-box" id="geo-box">
+            <label class="switch">
+              <input type="checkbox" id="geo-toggle" checked>
+              <span class="track"></span>
+              <span class="switch-text">启用 GEO 可信性元数据</span>
+            </label>
+            <div class="slider-row">
+              <div class="slider-label"><span>来源凭证完备度 <em>provenance</em></span><b id="prov-val">0.80</b></div>
+              <input type="range" id="prov-range" min="0" max="1" step="0.01" value="0.8">
+            </div>
+            <div class="slider-row">
+              <div class="slider-label"><span>内容重复度 <em>duplication</em></span><b id="dup-val">0.20</b></div>
+              <input type="range" id="dup-range" min="0" max="1" step="0.01" value="0.2">
+            </div>
+            <p class="hint">凭证越完备、重复度越低 → 可信评分越高；关闭后退化为 1 − fake_prob。</p>
+          </div>
+
+          <button class="primary-btn" id="submit-btn" disabled>开始检测</button>
+          <p class="error" id="error-box" hidden></p>
+        </section>
+
+        <section class="card result-card">
+          <div class="card-head">
+            <h3>检测结果</h3>
+            <span class="badge" id="verdict-badge" hidden></span>
+          </div>
+
+          <div class="empty" id="result-empty">
+            <span class="empty-icon">◎</span>
+            <p>上传素材并点击「开始检测」</p>
+            <p class="empty-sub">结果将包含伪造概率、逐帧分布、融合来源与可信评分</p>
+          </div>
+
+          <div id="result-body" hidden>
+            <div class="result-top">
+              <div class="gauge-wrap">
+                <div id="gauge"></div>
+                <p class="gauge-cap">伪造概率 · 阈值 <span id="gauge-thr">0.50</span></p>
+              </div>
+              <div class="result-stats">
+                <div class="stat">
+                  <span>可信评分</span>
+                  <b id="stat-trust">—</b>
+                  <div class="meter"><i id="trust-bar"></i></div>
+                </div>
+                <div class="stat"><span>判决</span><b id="stat-verdict">—</b></div>
+                <div class="stat"><span>推理延迟</span><b id="stat-latency">—</b></div>
+                <div class="stat"><span>设备 / 帧数</span><b id="stat-device">—</b></div>
+              </div>
+            </div>
+
+            <div class="sub-block" id="frame-block">
+              <div class="sub-head"><h4>逐帧伪造概率</h4><span id="frame-meta"></span></div>
+              <div class="chart-box" id="frame-chart"></div>
+            </div>
+
+            <div class="sub-block">
+              <h4>融合与 GEO 分解</h4>
+              <div class="kv-list" id="fusion-rows"></div>
+              <ul class="notes" id="fusion-notes"></ul>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section class="card history-card">
+        <div class="card-head">
+          <h3>最近检测</h3>
+          <span class="muted" id="history-count">0 条</span>
+        </div>
+        <div id="history-body" class="empty small">本次会话暂无检测记录</div>
+      </section>
+    </section>
+
+    <!-- ============================ 实验看板 ============================ -->
+    <section class="view" id="view-dashboard">
+      <div class="dash-toolbar">
+        <label class="select-wrap">
+          <span>实验目录</span>
+          <select id="run-select"></select>
+        </label>
+        <button class="ghost-btn" id="refresh-btn">刷新数据</button>
+        <span class="muted" id="run-meta"></span>
+      </div>
+
+      <div class="kpi-grid" id="kpi-grid"></div>
+
+      <div class="chart-grid">
+        <section class="card">
+          <div class="card-head"><h3>训练曲线 · 损失</h3><span class="muted" id="loss-cap"></span></div>
+          <div class="chart-box" id="chart-loss"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h3>验证曲线 · AUC / EER</h3><span class="muted" id="val-cap"></span></div>
+          <div class="chart-box" id="chart-val"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h3>鲁棒性 · JPEG 质量</h3><span class="muted" id="jpeg-cap"></span></div>
+          <div class="chart-box" id="chart-jpeg"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h3>鲁棒性 · 分辨率缩放</h3><span class="muted" id="resize-cap"></span></div>
+          <div class="chart-box" id="chart-resize"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h3>推理延迟 · 后端对比</h3><span class="muted" id="bench-cap"></span></div>
+          <div class="chart-box" id="chart-bench"></div>
+          <div class="table-wrap" id="bench-table"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h3>GEO 信号消融 · 可信评分</h3><span class="muted">同一伪造概率下的可信度区间</span></div>
+          <div class="chart-box" id="chart-geo"></div>
+        </section>
+      </div>
+
+      <section class="card">
+        <div class="card-head"><h3>跨库泛化</h3><span class="muted">runs/*.json 中的视频级评测</span></div>
+        <div class="table-wrap" id="cross-table"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h3>融合权重消融</h3><span class="muted">视觉 / 音频不同权重下的融合概率</span></div>
+        <div class="table-wrap" id="fusion-table"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h3>离线图表</h3><span class="muted">scripts/visualize.py 产物（ROC / 分数分布 / 延迟 / 鲁棒性）</span></div>
+        <div class="gallery" id="gallery"></div>
+      </section>
+
+      <p class="error" id="dash-error" hidden></p>
+    </section>
+  </main>
+</div>
+
+<script src="./app.js"></script>
+</body>
+</html>

@@ -11,7 +11,7 @@
 | 音频检测模块（流式语音克隆检测） | `geo_deepfake/models/audio.py`、`data/audio.py` | 完成（log-Mel + 60.5k 参数 CNN，1.5 s 窗 / 0.5 s 跳步） |
 | 多模态融合模块（跨模态特征融合 + GEO 可信评分） | `geo_deepfake/models/fusion.py` | 概率级加权融合 + 单模态降级 |
 | 实时推理引擎（量化与加速推理） | `engine/predictor.py`、`engine/onnx_engine.py`、`scripts/export_onnx.py` | 完成（ONNX 导出 + INT8 静态 QDQ，1.46×） |
-| 评估与接口层（指标、可视化、REST API） | `engine/metrics.py`、`api/server.py`、`scripts/visualize.py` | 完成（指标 + API + 离线图表） |
+| 评估与接口层（指标、可视化、REST API） | `engine/metrics.py`、`api/server.py`、`api/web/`、`scripts/visualize.py` | 完成（指标 + API + Web 界面 + 离线图表） |
 
 > 注：开题报告图 1 把 GEO 写成"地理空间 (GEO) 特征提取"，与正文的 Generative Engine Optimization 口径冲突。本实现按正文口径，把 GEO 信号实现为营销内容的**来源凭证完备度 / 内容重复度**等可信性元数据，不涉及地理坐标。
 
@@ -31,7 +31,8 @@ geo_deepfake/
   engine/metrics.py            # AUC / EER / ACC / P / R / F1
   engine/predictor.py          # 端到端推理
   engine/onnx_engine.py        # ONNX Runtime 推理封装
-  api/server.py                # FastAPI：/healthz、/predict/image|video|audio
+  api/server.py                # FastAPI：/healthz、/predict/image|video|audio、/api/*
+  api/web/                     # Web 可视化界面（静态单页：index.html + app.js + style.css）
 scripts/
   make_dummy_data.py           # 合成冒烟数据（无需数据集）
   build_manifest.py            # FF++ / Celeb-DF / 通用目录 → manifest.csv
@@ -74,6 +75,32 @@ curl -X POST "http://127.0.0.1:8000/predict/image?provenance=0.9&duplication=0.1
 # 6) 单测
 python -m unittest discover -s tests -v
 ```
+
+## Web 可视化界面
+
+启动服务后打开 <http://127.0.0.1:8000/ui/>（根路径 `/` 会自动跳转）：
+
+```bash
+python -m geo_deepfake.api.server --config configs/default.yaml --ckpt runs/wild_full/best.pt
+```
+
+界面为无外部依赖的静态单页（原生 JS + SVG 绘图，无需 npm 构建、不联网加载 CDN），分两个视图：
+
+| 视图 | 内容 |
+| --- | --- |
+| **实时检测** | 拖拽上传图片 / 视频 / 音频，可设抽帧数量、附加音轨；GEO 滑杆（provenance / duplication）；输出伪造概率仪表、判决、可信评分、逐帧概率柱状图、融合分解与降级提示、会话内历史记录 |
+| **实验看板** | 读取 `runs/` 下的 `eval_*.json` / `train_log.json` / `bench.json` / `robustness_*.json`，渲染视频级与帧级指标卡、训练损失与 AUC/EER 曲线、JPEG 与分辨率鲁棒性曲线、后端延迟对比、GEO 信号消融、跨库泛化表、融合权重消融表，并展示 `runs/figures` 中的离线图表 |
+
+对应接口（JSON，可直接给其它前端复用）：
+
+```
+GET /api/runs          # 实验列表 + 主指标摘要
+GET /api/runs/{name}   # 单个实验的评测 / 训练曲线 / 基准 / 鲁棒性（已统一字段形状）
+GET /api/analysis      # 跨库评测表、消融数据、离线图表清单
+GET /healthz           # 设备、骨干、阈值、音频模块状态
+```
+
+实验目录默认取工程根的 `runs/`，可用环境变量 `GEO_DF_RUNS` 指向其它目录。
 
 ## 使用真实数据集
 
@@ -283,4 +310,5 @@ python scripts/train_sentry_audio.py --manifest data/asvspoof_bal/manifest.csv -
    另外视觉与音频**不是同一批素材**，融合链路只能在接口层联调，无法给出真实的多模态联合指标。
 3. 音频端未实现整数小波特征与 SENTRY 式极低延迟分类器；当前为 log-Mel + CNN（60.5 k 参数）。
 4. ONNX Runtime 本机无 CUDA EP，加速对比是 GPU-PyTorch vs CPU-ONNX，不是同设备对比；TensorRT 未接入。
-5. 可视化是离线图表（matplotlib），未做 Web 前端。
+5. 可视化有两层：`/ui/` 的 Web 控制台与 `runs/figures` 的离线图表（matplotlib）。Web 端目前只做**单素材检测与结果展示**，
+   没有批量上传、人工复核/标注回写、多用户与鉴权，也没有把融合链路做成可拖拽的实验配置台。
