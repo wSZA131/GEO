@@ -39,6 +39,7 @@
   <main class="main">
     <header class="topbar">
       <div>
+        <span class="eyebrow">GEO · 深度伪造检测工作台</span>
         <h2 id="view-title">实时检测</h2>
         <p id="view-sub">图片 / 视频 / 音频 → 伪造概率 · 融合判决 · GEO 可信评分</p>
       </div>
@@ -76,9 +77,12 @@
             </label>
             <label class="file-mini">
               <span>可选音轨（参与多模态融合）</span>
-              <input type="file" id="audio-input" accept="audio/*">
+              <span class="file-picker">
+                <input type="file" id="audio-input" accept="audio/*" hidden>
+                <span class="file-btn">选择音频文件</span>
+                <span class="file-name" id="audio-name">未选择文件</span>
+              </span>
             </label>
-            <p class="file-name" id="audio-name"></p>
           </div>
 
           <div class="geo-box" id="geo-box">

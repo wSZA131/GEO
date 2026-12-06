@@ -633,12 +633,12 @@ SENTRY\cite{sentry} 式音频检测器按整数提升小波 + 小波包能量 + 
 \label{fig:webreal}
 \end{figure}
 
-图 \ref{fig:webvideo} 为视频模式：上传 8 帧序列后，界面按帧给出伪造概率柱状图（8 帧均高于 0.99），并显示"cuda · 8 帧 · 26.21 ms/帧"。视频模式支持设置抽帧数量（1--16）与附加音轨，若同时上传音频，融合层会把视觉与音频概率加权。
+图 \ref{fig:webvideo} 为视频模式并附加音轨的实测：上传 8 帧序列后，界面按帧给出伪造概率柱状图（8 帧均高于 0.99），显示"cuda · 8 帧 · 27.79 ms/帧"；同时上传的音频得到 66.61\% 的伪造概率，与视觉 99.96\% 加权后融合概率为 93.29\%，可信评分 28.70\%。这一截图说明融合链路不是占位演示，而是实际跑通了视觉与音频两条分支；没有音频时，融合分解区会显示降级提示并自动归一化权重。
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.94\linewidth]{web_detect_video.png}
-\caption{实时检测界面：视频逐帧概率与融合结果}
+\caption{实时检测界面：视频加音轨的逐帧概率与双模态融合结果}
 \label{fig:webvideo}
 \end{figure}
 
