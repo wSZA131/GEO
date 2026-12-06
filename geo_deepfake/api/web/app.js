@@ -178,7 +178,7 @@
     values.forEach(function (v, i) {
       var x = m.l + band * i + (band - bw) / 2;
       var top = yAt(v);
-      var color = colors[i] || '#5ad8e6';
+      var color = colors[i] || '#2563eb';
       svg.append(svgNode('rect', {
         x: x, y: top, width: bw, height: Math.max(base - top, 1), rx: 4,
         fill: color, 'fill-opacity': 0.72, stroke: color, 'stroke-opacity': 0.9
@@ -203,9 +203,9 @@
   }
 
   function probColor(p, threshold) {
-    if (p >= Math.max(0.75, threshold)) return '#fb7185';
-    if (p >= threshold) return '#fbbf24';
-    return '#4ade80';
+    if (p >= Math.max(0.75, threshold)) return '#d92d20';
+    if (p >= threshold) return '#f79009';
+    return '#12b76a';
   }
 
   function renderGauge(prob, threshold) {
@@ -499,7 +499,7 @@
 
     var verdictEl = $('#stat-verdict');
     verdictEl.textContent = verdict === 'fake' ? 'fake' : 'real';
-    verdictEl.style.color = verdict === 'fake' ? '#fb7185' : '#4ade80';
+    verdictEl.style.color = verdict === 'fake' ? '#d92d20' : '#12b76a';
 
     $('#stat-latency').textContent = fmt.ms(data.latency_ms);
 
@@ -734,14 +734,14 @@
     var maxLoss = Math.max.apply(null, losses.concat([0.1]));
     lineChart($('#chart-loss'), {
       labels: labels,
-      series: [{ name: 'train loss', color: '#7aa2ff', values: losses }],
+      series: [{ name: 'train loss', color: '#2563eb', values: losses }],
       yMin: 0, yMax: maxLoss * 1.15, yFmt: function (v) { return v.toFixed(2); }, height: 230
     });
     lineChart($('#chart-val'), {
       labels: labels,
       series: [
-        { name: 'val AUC', color: '#4ade80', values: history.map(function (i) { return i.val && i.val.auc; }) },
-        { name: 'val EER', color: '#fb7185', values: history.map(function (i) { return i.val && i.val.eer; }) }
+        { name: 'val AUC', color: '#12b76a', values: history.map(function (i) { return i.val && i.val.auc; }) },
+        { name: 'val EER', color: '#d92d20', values: history.map(function (i) { return i.val && i.val.eer; }) }
       ],
       yMin: 0, yMax: 1, yFmt: function (v) { return v.toFixed(2); }, height: 230
     });
@@ -761,7 +761,7 @@
     barChart($('#chart-bench'), {
       labels: backends.map(function (b) { return b.name; }),
       values: values,
-      colors: ['#5ad8e6', '#a78bfa', '#fbbf24'],
+      colors: ['#2563eb', '#7c3aed', '#f79009'],
       yMax: maxValue * 1.3,
       yFmt: function (v) { return v.toFixed(0) + 'ms'; },
       valueFmt: function (v) { return v.toFixed(1) + 'ms'; },
@@ -817,7 +817,7 @@
       var hi = Math.max.apply(null, refs);
       lineChart($(selector), {
         labels: valid.map(function (r) { return labelPrefix + r.label; }),
-        series: [{ name: 'AUC', color: '#5ad8e6', values: aucs }],
+        series: [{ name: 'AUC', color: '#2563eb', values: aucs }],
         yMin: Math.max(0, Math.floor((lo - 0.03) * 20) / 20),
         yMax: Math.min(1, Math.ceil((hi + 0.02) * 20) / 20),
         yFmt: function (v) { return v.toFixed(2); },
@@ -837,8 +837,8 @@
     lineChart($('#chart-geo'), {
       labels: contrast.map(function (c) { return 'fake ' + c.fake_prob; }),
       series: [
-        { name: '凭证完备', color: '#4ade80', values: contrast.map(function (c) { return c.trust_good_provenance; }) },
-        { name: '凭证缺失+高重复', color: '#fb7185', values: contrast.map(function (c) { return c.trust_bad_provenance; }) }
+        { name: '凭证完备', color: '#12b76a', values: contrast.map(function (c) { return c.trust_good_provenance; }) },
+        { name: '凭证缺失+高重复', color: '#d92d20', values: contrast.map(function (c) { return c.trust_bad_provenance; }) }
       ],
       yMin: 0, yMax: 1, yFmt: function (v) { return v.toFixed(2); }, height: 230
     });

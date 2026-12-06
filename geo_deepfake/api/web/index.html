@@ -11,20 +11,16 @@
 <div class="app">
   <aside class="sidebar">
     <div class="brand">
-      <span class="logo">◈</span>
+      <span class="logo">G</span>
       <div>
-        <h1>GEO · DF</h1>
-        <p>实时深度伪造检测台</p>
+        <h1>GEO-DF</h1>
+        <p>深度伪造检测台</p>
       </div>
     </div>
 
     <nav class="nav">
-      <button class="nav-item active" data-view="detect">
-        <span class="ni-icon">◎</span>实时检测
-      </button>
-      <button class="nav-item" data-view="dashboard">
-        <span class="ni-icon">▤</span>实验看板
-      </button>
+      <button class="nav-item active" data-view="detect">实时检测</button>
+      <button class="nav-item" data-view="dashboard">实验看板</button>
     </nav>
 
     <div class="side-foot">
@@ -39,7 +35,6 @@
   <main class="main">
     <header class="topbar">
       <div>
-        <span class="eyebrow">GEO · 深度伪造检测工作台</span>
         <h2 id="view-title">实时检测</h2>
         <p id="view-sub">图片 / 视频 / 音频 → 伪造概率 · 融合判决 · GEO 可信评分</p>
       </div>
@@ -62,7 +57,11 @@
           <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="选择或拖拽文件">
             <input type="file" id="file-input" hidden>
             <div class="dz-placeholder" id="dz-placeholder">
-              <div class="dz-icon">⇪</div>
+              <div class="dz-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 16V5"/><path d="m7 10 5-5 5 5"/><path d="M5 19h14"/>
+                </svg>
+              </div>
               <p class="dz-title">拖拽文件到此处，或点击选择</p>
               <p class="dz-hint" id="dz-hint">支持 JPG / PNG / WebP，单文件 ≤ 200 MB</p>
             </div>
@@ -113,7 +112,11 @@
           </div>
 
           <div class="empty" id="result-empty">
-            <span class="empty-icon">◎</span>
+            <span class="empty-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>
+              </svg>
+            </span>
             <p>上传素材并点击「开始检测」</p>
             <p class="empty-sub">结果将包含伪造概率、逐帧分布、融合来源与可信评分</p>
           </div>
