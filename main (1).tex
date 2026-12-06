@@ -1,0 +1,880 @@
+
+\documentclass[UTF8,a4paper,11pt]{ctexart}
+
+\usepackage[left=2.2cm,right=2.2cm,top=2.3cm,bottom=2.3cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, calc, shapes.geometric}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\usepackage{xurl}
+\usepackage{fvextra}
+\usepackage{caption}
+\usepackage{setspace}
+\usepackage{microtype}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!45!black,
+  urlcolor=blue!55!black,
+  citecolor=blue!45!black,
+  pdftitle={GEO 营销场景下的实时深度伪造检测——结题报告},
+  pdfauthor={}
+}
+\setlength{\parindent}{2em}
+\setlength{\parskip}{0.25em}
+\setlist[itemize]{leftmargin=2.2em,itemsep=0.25em,topsep=0.25em}
+\setlist[enumerate]{leftmargin=2.4em,itemsep=0.25em,topsep=0.25em}
+\renewcommand{\arraystretch}{1.18}
+\captionsetup{font=small,labelfont=bf,labelsep=quad}
+\setstretch{1.12}
+
+% 便于排版含下划线、斜杠等字符的文件名、变量名和命令
+\newcommand{\code}[1]{\nolinkurl{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+
+% 兼容从项目根目录或 docs/ 子目录编译
+\graphicspath{{docs/figures/}{../docs/figures/}{figures/}}
+
+\begin{document}
+
+% ==================== 封面 ====================
+\begin{titlepage}
+    \centering
+
+    \vspace*{1.6cm}
+
+    {\zihao{2}\heiti GEO 营销场景下的实时深度伪造检测\par}
+
+    \vspace{0.8cm}
+
+    {\zihao{3}\heiti 结题报告\par}
+
+    \vspace{1.2cm}
+
+    {\zihao{5}\kaishu 视觉—音频多模态检测、GEO 可信评分与实时推理系统\par}
+
+    \vspace{2.4cm}
+
+    \renewcommand{\arraystretch}{1.9}
+    \begin{tabular}{r l}
+        \large\bfseries 课程名称： & \large 物联网前沿应用 \\
+        \large\bfseries 所属学院： & \large 计算机学院 \\
+        \large\bfseries 专业班级： & \large \underline{\hspace{4.2cm}} \\
+        \large\bfseries 指导教师： & \large 刘寿强 \\
+        \large\bfseries 项目成员： & \large 宁宇杭、李懿、丁林 \\
+        \large\bfseries 成员分工： & \large 见附录 B \\
+        \large\bfseries 完成日期： & \large 2026 年 12 月 2 日 \\
+    \end{tabular}
+
+    \vfill
+
+\end{titlepage}
+
+% ==================== 摘要 ====================
+\section*{摘\quad 要}
+\addcontentsline{toc}{section}{摘要}
+
+针对生成式引擎优化（GEO）营销场景中 AI 换脸视频与克隆语音污染内容池、而现有检测方案多为离线单模态研究的问题，本项目实现了一套可实时运行的深度伪造检测系统。系统由五个部分组成：人脸裁剪与抽帧预处理；EfficientNet-B0 帧级分类与时序聚合的视觉分支；64 维 log-Mel 前端加轻量 CNN 的流式音频分支；概率级多模态融合与 GEO 可信评分；以及 ONNX/INT8 推理引擎与 FastAPI + 静态单页 Web 控制台。
+
+在 WildDeepfake 全量 57{,}348 帧上，视频级 AUC 为 0.8826、EER 为 17.02\%；在 FaceForensics++ c23（14{,}248 帧）上 AUC 为 0.8380、EER 为 24.42\%；在 ASVspoof 2019 LA 未见攻击 eval 集（10{,}000 条抽样）上 AUC 为 0.9744、EER 为 7.80\%。8 帧端到端推理 24.0 ms（约 334 FPS），INT8 静态量化把视觉模型从 16.02 MB 压到 4.85 MB，CPU 推理提速 1.34 倍。
+
+报告同时如实记录了负结果：FF++ 与 WildDeepfake 双向跨库 AUC 仅 0.54--0.59，测试时 BN 自适应与通用图像增强均未奏效；LaDeDa 式 patch 检测器与 SENTRY 式手工特征在边缘部署成本上有优势，但在本课题数据上没有精度收益。这些结果说明：跨域泛化与"未见攻击"泛化才是本任务的主要瓶颈，而不是模型容量或数据规模。
+
+\vspace{0.6em}
+\noindent\textbf{关键词：} 深度伪造检测；生成式引擎优化；多模态融合；流式音频检测；ONNX 量化；实时推理
+
+\newpage
+\tableofcontents
+\newpage
+
+% ==================== 正文 ====================
+\section{研究背景与目的}
+
+\subsection{研究背景}
+
+生成式引擎优化（Generative Engine Optimization，GEO）指通过内容结构、信源与语义优化，使品牌内容更容易被生成式搜索与 AI 问答检索、引用和推荐。与传统搜索引擎优化不同，GEO 的竞争对象不再是"排名位次"，而是"是否被模型当作可信来源"。因此，内容的真实性、来源可追溯性与一致性，直接决定了营销投入能否转化为有效曝光，也决定了品牌在错误引用中的风险敞口。
+
+生成式模型同时降低了伪造的成本。高保真人脸替换、语音克隆与数字人口播已经可以在消费级显卡上以分钟级完成，而营销素材链路——KOL 短视频、直播切片、口播广告、多语言配音——恰恰是深度伪造的高风险场景：素材短、传播快、二次剪辑多，人工审核很难在分发前完成甄别。伪造内容一旦进入检索与推荐池，不仅可能直接造成诈骗，还会作为"信源"被生成式引擎反复引用，形成错误信息的自我强化。
+
+学术界的检测研究已经相当充分：FaceForensics++\cite{ffpp}、Celeb-DF\cite{celebdf}、WildDeepfake\cite{wild} 提供视觉基准，ASVspoof 2019\cite{asvspoof} 提供语音基准，AASIST\cite{aasist} 等方法在声学侧已把 EER 压到 1\%--3\%。但这些工作大多以离线数据集 AUC 为唯一目标，存在三个与落地相关的缺口：其一，单模态，视觉与音频各自为战；其二，缺少面向业务的"可信度"表达，只给一个伪造概率；其三，工程链路（预处理、推理加速、接口、可视化）鲜有完整披露，难以复现与二次开发。
+
+本项目不追求单项 SOTA，而是按开题报告的技术路线，给出一个\textbf{可跑通、可复现、可度量}的最小系统：覆盖预处理、视觉、音频、融合、实时引擎、评估接口六个模块，并把实现过程中的失败尝试与负结果一并记录下来，供后续工作参考。
+
+\subsection{研究目标}
+
+\begin{enumerate}
+  \item \textbf{功能目标：}支持图片、视频、音频三类输入；输出伪造概率、判决、GEO 可信评分与融合分解；提供 REST 接口与 Web 可视化界面。
+  \item \textbf{精度目标：}视觉视频级 AUC 不低于 0.85；音频未见攻击 eval EER 不高于 10\%；给出跨库泛化的量化结果。
+  \item \textbf{实时目标：}帧级处理延迟低于 100 ms；音频单条处理落在 50--200 ms 区间；完成 ONNX 导出与 INT8 量化，并测量真实加速比。
+  \item \textbf{工程目标：}全部指标可由 \code{runs/} 下的 JSON 复核；训练、评测、消融、鲁棒性、基准测试均有独立脚本；系统可在无 GPU 的机器上以 ONNX 方式降级运行。
+\end{enumerate}
+
+\subsection{主要工作与结论}
+
+\begin{enumerate}
+  \item \textbf{视觉分支：}在 WildDeepfake 全量 57{,}348 帧（1{,}120 个分片）上取得视频级 AUC 0.8826、EER 17.02\%；在 FF++ c23（1{,}781 个视频、14{,}248 帧）上取得 AUC 0.8380、EER 24.42\%。同一套代码在 WildDeepfake 上把数据从 1{,}432 帧扩到 57{,}348 帧，验证集 AUC 从 0.27 升到 0.88，说明早期"低于随机"是样本量不足导致的伪相关，而非实现缺陷。
+  \item \textbf{音频分支：}在 ASVspoof 2019 LA 上系统扫描了特征类型、分析窗长、类别权重与数据规模四组变量，最优配置（平衡子集 + log-Mel + 4 s 窗）的 eval AUC 为 0.9744、EER 为 7.80\%，单条推理 10.4 ms、RTF 0.0025。
+  \item \textbf{融合与可信评分：}实现概率级加权融合与单模态自动降级；把 GEO 的来源凭证完备度与内容重复度作为可解释的业务信号，同一伪造概率下可信评分可从 0.93 降到 0.63。
+  \item \textbf{实时与部署：}视觉模型 4.01 M 参数、0.385 GFLOPs，8 帧端到端 24.0 ms；ONNX INT8 模型 4.85 MB，CPU 推理相对 fp32 提速 1.34 倍；音频小模型量化后反而变慢（0.42 ms → 1.94 ms），作为反例记录。
+  \item \textbf{负结果：}FF++ 与 WildDeepfake 双向跨库 AUC 0.54--0.59；测试时 BN 自适应、跨域增强重训均未改善；LaDeDa 式 patch 模型（0.09 M）与 SENTRY 式 49 维手工特征在部署成本上有优势，但精度明显低于基线。
+\end{enumerate}
+
+% ==================== 方案设计 ====================
+\section{总体方案与模块设计}
+
+\subsection{系统总体架构}
+
+系统按"输入—预处理—双模态检测—融合与评分—推理引擎—服务"六层组织，数据流如图 \ref{fig:arch} 所示。视觉与音频两条分支完全解耦，各自有独立的训练脚本、权重与评测指标；融合层只依赖两条分支输出的概率，因此在任一权重缺失时可以无缝降级为单模态。推理引擎层可以在 PyTorch、ONNX fp32、ONNX INT8 三种后端之间切换；服务层把同一套推理封装成 HTTP 接口，并把 \code{runs/} 目录下的评测 JSON 直接渲染成实验看板。
+
+\begin{figure}[htbp]
+\centering
+\resizebox{0.96\linewidth}{!}{%
+\begin{tikzpicture}[
+  node distance=6mm,
+  box/.style={draw,rounded corners=2pt,align=center,minimum height=8mm,text width=3.15cm,font=\small},
+  wide/.style={draw,rounded corners=2pt,align=center,minimum height=8mm,text width=6.9cm,font=\small},
+  flow/.style={-{Stealth[length=2mm]},thick}
+]
+\node[box] (v) {图像 / 视频};
+\node[box,right=8mm of v] (a) {音频};
+\node[box,below=7mm of v] (pv) {人脸裁剪 + 抽帧\\224$\times$224 归一化};
+\node[box,below=7mm of a] (pa) {4 s 分块 + log-Mel\\（64 维，块内 CMVN）};
+\node[box,below=7mm of pv] (mv) {EfficientNet-B0\\帧级分类（4.01 M）};
+\node[box,below=7mm of pa] (ma) {4 层 CNN\\（60.5 k 参数）};
+\path (mv) -- (ma) coordinate[midway] (c);
+\node[wide,below=8mm of c] (f) {时序聚合 + 概率加权融合 + GEO 可信评分\\（单模态缺失时权重自动归一化）};
+\node[box,right=7mm of f] (g) {GEO 元数据\\凭证 / 重复度};
+\node[wide,below=8mm of f] (eng) {推理引擎：PyTorch / ONNX fp32 / INT8};
+\node[wide,below=8mm of eng] (srv) {FastAPI 接口 + Web 控制台 + 实验看板};
+\draw[flow] (v) -- (pv);
+\draw[flow] (a) -- (pa);
+\draw[flow] (pv) -- (mv);
+\draw[flow] (pa) -- (ma);
+\draw[flow] (mv) -- (f);
+\draw[flow] (ma) -- (f);
+\draw[flow] (g) -- (f);
+\draw[flow] (f) -- (eng);
+\draw[flow] (eng) -- (srv);
+\end{tikzpicture}%
+}
+\caption{系统总体架构与数据流}
+\label{fig:arch}
+\end{figure}
+
+\subsection{预处理模块}
+
+视频按等间隔抽取 8 帧（可配置 1--16 帧），图片视为单帧序列。人脸检测默认使用 OpenCV 自带的 Haar 级联，零下载依赖；检测成功时按 1.3 倍边距外扩裁剪，检测失败则回退整帧——这一点很重要：在营销短视频中侧脸、遮挡、小目标很常见，若检测失败直接丢弃样本，会让系统在真实数据上大量漏检。裁剪后统一缩放至 $224\times224$，按 ImageNet 均值方差归一化。
+
+训练期增强包括随机 JPEG 压缩（质量 30--95）、高斯模糊与亮度扰动。这三类增强对应分发链路中真实存在的退化，而不是通用的图像增广，其效果在鲁棒性实验中单独度量（见 5.5 节）。
+
+数据划分按 \code{video\_id}（音频按 \code{utterance\_id}）做哈希 8:1:1，同一视频的所有帧只会落在一个集合中，避免帧级泄漏；WildDeepfake 直接采用官方 train/test 分片，real\_test 与 fake\_test 只作验证。
+
+\subsection{视觉检测模块}
+
+骨干为 ImageNet 预训练的 EfficientNet-B0\cite{effnet}，帧级二分类头为 Dropout(0.2) + Linear，共 4.01 M 参数、0.385 GFLOPs。训练目标为帧级 BCEWithLogits，优化器 AdamW\cite{adamw}，学习率 $1\times10^{-4}$，batch 32，混合精度训练 5--6 个 epoch，按验证集 AUC 取最优权重。
+
+视频级判定采用帧得分的均值聚合（time-mean）；另实现了注意力聚合（time-attention）作为消融项，用可学习权重对帧得分加权。消融结果显示在本任务上均值聚合并不逊色，因此线上默认使用均值，理由是它没有额外参数、对帧数变化更稳健（见 5.4 节）。
+
+\subsection{音频流式检测模块}
+
+音频前端为 16 kHz 单声道，25 ms 汉宁窗、10 ms 帧移、512 点 FFT、64 维 Mel 滤波器组，取对数后做块内 CMVN。分类器是 4 层 Conv-BN-ReLU-MaxPool + 全局平均池化 + Linear 的轻量 CNN，仅 60.5 k 参数，可以在 CPU 上实时运行。
+
+流式切分采用 4 s 窗、2 s 跳步：一条 4 s 左右的语句通常只有 1--2 个块，块得分取均值得到语句级得分。关键约束是\textbf{训练裁剪长度必须等于推理窗长}，两者都从同一配置项读取，这一点在 3.4 节会看到它如何决定系统是否可用。
+
+\subsection{多模态融合与 GEO 可信评分}
+
+融合层采用概率级加权融合，模态缺失时权重自动归一化：
+\begin{equation}
+p_{\mathrm{fake}}=\frac{\sum_{m\in\mathcal{M}} w_m p_m}{\sum_{m\in\mathcal{M}} w_m},
+\qquad
+\mathrm{trust}=\alpha\,(1-p_{\mathrm{fake}})+(1-\alpha)\,(1-\mathrm{penalty}),
+\label{eq:fusion}
+\end{equation}
+\begin{equation}
+\mathrm{penalty}=\frac{w_p\,(1-\mathrm{provenance})+w_d\cdot \mathrm{duplication}}{w_p+w_d},
+\qquad \alpha=0.7,\; w_p=w_d=1.
+\label{eq:geo}
+\end{equation}
+
+其中 \code{provenance} 表示来源凭证完备度（C2PA\cite{c2pa} 签名、品牌授权、可追溯首发出处），\code{duplication} 表示内容重复度或伪共识程度，均由业务侧提供，取值 $[0,1]$。这一设计的出发点是：检测模型只能回答"这段内容像不像合成的"，而 GEO 场景真正要回答的是"这条营销内容是否可信"。两者解耦后，同一伪造概率下，来源凭证缺失且内容高度重复的素材会得到显著更低的可信评分，运营侧可以据此决定下架、人工复核或降权，而不是只看一个 0.5 阈值。
+
+需要说明的是，开题报告图 1 曾把 GEO 写作"地理空间（GEO）特征提取"，与正文的 Generative Engine Optimization 口径冲突。本项目按正文口径实现，\textbf{不涉及地理坐标}。
+
+\subsection{实时推理引擎}
+
+推理引擎提供三个后端：PyTorch（GPU）、ONNX Runtime fp32（CPU）、ONNX Runtime INT8（CPU）。导出脚本固定输入形状、关闭动态轴、使用 opset 17；量化采用静态 QDQ 流程，以真实帧构建校准集（MinMax，per-channel），并对 fp32 与 PyTorch 的输出做逐元素一致性校验。基准脚本统一测量 p50/p95 延迟、参数量、FLOPs、峰值显存与模型体积，结果落盘为 \code{bench.json}。
+
+\subsection{评估与服务层}
+
+评测脚本按视频级与帧级分别计算 AUC、EER（含 EER 阈值）、Accuracy、Precision、Recall、F1，并单独记录逐视频延迟；音频侧额外给出 RTF。服务层用 FastAPI 暴露 \code{/predict/image}、\code{/predict/video}、\code{/predict/audio} 与 \code{/api/runs} 等接口，同时把 \code{api/web/} 作为静态目录挂载到 \code{/ui/}。Web 端不依赖 npm 构建，也不加载任何 CDN 资源，断网环境可直接使用。
+
+% ==================== 实现过程 ====================
+\section{实现过程}
+
+本章按实际开发顺序说明"怎么做的"，重点交代几个决定成败的工程决策与一次典型缺陷的定位过程，而不是重复上一章的模块划分。
+
+\subsection{工程组织}
+
+全部代码约 5{,}256 行 Python（含脚本与测试）与 1{,}781 行前端代码（HTML/CSS/JS），目录与职责如表 \ref{tab:files} 所示。这种"一个模块一个文件、一个实验一个脚本、一次评测一个 JSON"的组织方式，使得任何一张表都能追溯到具体命令与产物文件。
+
+\begin{table}[H]
+\centering\small
+\caption{主要文件与职责}
+\label{tab:files}
+\begin{tabularx}{\linewidth}{L{5.6cm} Y}
+\toprule
+\textbf{文件} & \textbf{职责与关键实现} \\
+\midrule
+\code{data/preprocess.py} & Haar 人脸裁剪（失败回退整帧）、等间隔抽帧、JPEG/模糊/亮度增强 \\
+\code{data/dataset.py} & \code{manifest.csv} 读写、帧级 Dataset、按视频聚合 \\
+\code{data/audio.py} & 纯 numpy 的 log-Mel 前端、块内 CMVN、流式分块 \\
+\code{models/visual.py} & 骨干 + 帧级分类头 + mean/attention 时序聚合 \\
+\code{models/audio.py} & 60.5 k 参数流式音频分类器 \\
+\code{models/fusion.py} & 概率加权融合、单模态降级、GEO 可信评分 \\
+\code{engine/metrics.py} & AUC/EER/ACC/P/R/F1 与 EER 阈值 \\
+\code{engine/predictor.py} & 端到端推理（图片/视频/音频） \\
+\code{engine/onnx\_engine.py} & ONNX Runtime 封装，支持 fp32/INT8 切换 \\
+\code{api/server.py} & FastAPI 路由、静态页挂载、\code{runs/} 索引 \\
+\code{api/web/} & 静态单页：实时检测 + 实验看板（原生 JS + SVG 绘图） \\
+\code{scripts/} & 数据准备、训练、评测、消融、鲁棒性、基准、导出、可视化 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{数据准备：三个工程问题}
+
+数据准备占了整个项目约三分之一的工作量，且问题都不在算法层面：
+
+\begin{enumerate}
+  \item \textbf{FF++ 官方下载脚本是单线程的}（实测 0.6 MB/s），且代理断流时 \code{urlretrieve} 会"成功"保存一个被截断的文件。处理方式是改为 16 线程并发 + HTTP Range 断点续传，并用 \code{Content-Length} 校验文件完整性；首轮识别并补全了 212 个截断文件。
+  \item \textbf{FF++ 的三台镜像服务器中，EU（canis）与 CA（falas）持续返回 502}，只有 EU2（kaldir）可用，且必须走 HTTPS。脚本据此做了镜像回退与重试。
+  \item \textbf{WildDeepfake 的分片后缀是 \code{.tar.gz}，实际是未压缩的 tar}；并且单个分片连续失败会中断整批下载。处理方式是失败跳过、解压阶段校验、按分片记录完成状态，支持断点续跑。
+\end{enumerate}
+
+这三个问题都不产生任何"研究成果"，但如果不解决，后面的训练根本无从谈起。报告把它们写出来，是因为复现者大概率会踩到同样的坑。
+
+\subsection{训练实现}
+
+视觉训练使用 \code{WeightedRandomSampler} 做类别平衡（WildDeepfake 训练集中真实帧略多于伪造帧，约 1:0.88，验证集则接近 1:1.09），损失为 \code{BCEWithLogitsLoss}，优化器 AdamW，配合 \code{amp.autocast} 与 \code{GradScaler} 做混合精度，每个 epoch 保存 \code{last.pt} 与验证 AUC 最优的 \code{best.pt}，训练日志写成 \code{train\_log.json} 供看板绘图。音频训练结构相同，但学习率取 $3\times10^{-4}$，并额外扫描了特征类型、窗长与正类权重三组超参（见 5.2 节）。
+
+阈值策略上，训练阶段以验证集 AUC 选模型，部署阈值默认 0.5，同时报告 EER 对应阈值。原因是在营销审核场景里，误杀真实素材与漏放伪造素材的代价并不对称，0.5 只是默认值，实际应当按业务代价曲线重新标定。
+
+\subsection{一次典型缺陷：训练与推理的窗长不一致}
+
+这是整个项目中最值得记录的一个 bug。现象是：在合成冒烟数据上，模型在训练集上 AUC 为 1.0，但在评测集上 AUC 为 \textbf{0.0}。0.0 不是"随机"，而是评分方向完全翻转——真实样本得分接近 1，伪造样本接近 0。
+
+定位过程分三步：（1）先把逐样本得分与标签对齐打印，确认不是标签错位或排序错乱；（2）再检查训练与推理的音频参数，发现训练脚本默认 \code{--duration 4.0}，而早期推理按 \code{--window-s 1.5} 分块；（3）最后确认前端对每个块做块内 CMVN，块长不同意味着同一语句在训练与推理时得到完全不同的统计量，模型学到的是"4 s 段内的频谱形状"，推理时看到的却是"1.5 s 段"，分布偏移足以让 logit 反向。
+
+修复方式不是调参，而是把窗长收敛为唯一配置项：训练裁剪长度与流式窗长都从 \code{config.yaml} 读取，加载模型时断言两者一致，评测脚本也复用同一配置。修复后同一模型在评测集上恢复正常。这个案例说明，流式检测系统的正确性首先取决于\textbf{训练/推理分布一致性}，其次才是模型结构；它也解释了为什么 5.2 节中"4 s 窗优于 1.5 s 窗"的结论必须与推理窗长一起看——比较的其实是"匹配的 4 s"与"匹配的 1.5 s"。
+
+\subsection{量化导出与一致性校验}
+
+导出流程为：PyTorch 权重 \textrightarrow{} ONNX fp32（固定形状、opset 17）\textrightarrow{} 静态 QDQ INT8。量化前用真实帧构建校准集，采用 MinMax 校准与 per-channel 权重；导出后分别测量三个后端的 p50/p95 延迟与模型体积，并计算 ONNX fp32 与 PyTorch 的最大逐元素偏差。视觉模型该偏差为 $1.6\times10^{-6}$，可以认为数值等价；INT8 版本体积降到 4.85 MB，CPU 推理从 47.1 ms 降到 35.3 ms。
+
+音频侧则得到一个反例：同一个流程用在 0.24 MB 的音频模型上，推理时间从 0.42 ms 涨到 1.94 ms。原因是小模型的卷积被量化成 \code{ConvInteger} 路径，本机 CPU 上该路径反而慢于 fp32。结论是\textbf{权重量化只对大模型有效}，不能无条件套用。
+
+\subsection{评测自动化与实验看板}
+
+所有评测脚本统一输出 JSON，字段形状一致：\code{video\_level}、\code{frame\_level}、\code{latency}；基准脚本输出 \code{backends}；消融脚本输出 \code{temporal}、\code{fusion}、\code{geo} 三个子对象。服务端 \code{/api/runs} 扫描 \code{runs/} 目录并统一字段形状，前端只负责渲染，不再做数据加工。这样做的收益是：新增一个实验只需要跑脚本、把 JSON 放进 \code{runs/}，看板自动出现该实验，不需要改前端代码。
+
+\subsection{Web 前端实现}
+
+前端是一个 221 行 HTML、594 行 CSS、966 行 JS 的静态单页，分"实时检测"与"实验看板"两个视图。实时检测视图用 \code{FormData} 上传文件，按模式附加 \code{provenance}/\code{duplication}（图片、音频）或 \code{num\_frames} 与音轨（视频）；结果区渲染环形仪表（SVG）、判决徽章、可信评分条、逐帧概率柱状图、融合分解表与降级提示，并在会话内保留历史记录。实验看板用原生 SVG 绘制折线/柱状图，读取 \code{/api/runs} 与 \code{/api/analysis}，展示 KPI 卡、训练曲线、鲁棒性曲线、后端延迟对比、GEO 消融、跨库表与融合权重表。
+
+不引入前端框架与 CDN 是刻意选择：评测机器往往在内网或断网环境，零依赖意味着"拷贝目录即可演示"，也避免了构建产物与源码不一致的问题。
+
+% ==================== 实验设置 ====================
+\section{实验设置}
+
+\subsection{实验环境}
+
+实验环境如表 \ref{tab:env} 所示。
+
+\begin{table}[H]
+\centering\small
+\caption{实验环境}
+\label{tab:env}
+\begin{tabularx}{\linewidth}{L{3.4cm} Y}
+\toprule
+\textbf{项目} & \textbf{配置} \\
+\midrule
+操作系统 & Ubuntu 22.04 LTS（WSL2） \\
+Python & 3.14.4（受环境限制，开题报告写的是 3.10） \\
+深度学习框架 & PyTorch 2.15.0 + CUDA 13.2 \\
+关键依赖 & timm 1.0.30、OpenCV 5.0.0、scikit-learn 1.9.1、onnxruntime 1.31.1、soundfile 0.14 \\
+GPU & NVIDIA GeForce RTX 3050 OEM（8 GB） \\
+CPU & 20 核（ONNX 推理用） \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+GPU 型号低于开题报告推荐的 RTX 4090D，Python 版本高于 3.10。两者只影响训练速度与依赖版本，不影响方法本身；也正因显存只有 8 GB，模型选型被限制在轻量骨干，这反而与"实时检测"的目标一致。
+
+\subsection{数据集与划分}
+
+实际使用的数据规模与划分如表 \ref{tab:data} 所示。
+
+\begin{table}[H]
+\centering\small
+\caption{数据集与实际使用规模}
+\label{tab:data}
+\begin{tabularx}{\linewidth}{L{3.6cm} C{1.3cm} L{4.4cm} Y}
+\toprule
+\textbf{数据集} & \textbf{模态} & \textbf{实际规模} & \textbf{用途} \\
+\midrule
+FaceForensics++ c23 & 视频 & 1{,}781 个视频 → 14{,}248 帧（11{,}304 / 1{,}512 / 1{,}432） & 视觉域内实验、跨库源域 \\
+WildDeepfake & 视频帧 & 1{,}120 个分片 → 57{,}348 帧（51{,}068 / 6{,}280） & 视觉主实验、跨库目标域 \\
+ASVspoof 2019 LA & 音频 & 121{,}461 条（25{,}380 / 24{,}844 / 71{,}237） & 音频主实验 \\
+ASVspoof 2019 LA（平衡子集） & 音频 & 15{,}448 条（5{,}160 / 5{,}128 / 5{,}160） & 音频最优配置 \\
+合成数据 & 图/视频 & 64 帧 + 8 个 mp4 & 仅冒烟测试 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+需要说明两点。第一，FF++ 只取了 c23 压缩版的 \code{original} 与 \code{Deepfakes} 两种来源（各 800 个源视频），未包含 Face2Face、FaceSwap、NeuralTextures、FaceShifter；因此 0.838 的域内 AUC 是"轻量基线"水平，不能与文献中四方法、百万帧的 Xception 结果直接比较。第二，视觉与音频来自不同数据集，\textbf{不是同一批素材}，融合链路只能在接口层联调，无法给出真实的多模态联合指标——这一点在 8.1 节作为主要局限列出。
+
+\subsection{指标定义}
+
+AUC 与 EER 与阈值无关；Accuracy、Precision、Recall、F1 统一在阈值 0.5 下计算，音频另报 EER 阈值。视觉指标在\textbf{视频级}计算（同一视频的帧得分取均值后再算指标），同时给出帧级指标作为参考；音频在\textbf{语句级}计算（4 s 窗、2 s 跳步，块得分取均值）。延迟指标包括单帧/单条均值、p50、p95、FPS 与 RTF。
+
+为控制评测成本，ASVspoof eval 集统一取 10{,}000 条随机样本（seed 42，bonafide 1{,}039 / spoof 8{,}961）；鲁棒性实验在 WildDeepfake 验证集上分层抽取 200 个序列（真实/伪造各半）。
+
+\subsection{实验组织}
+
+各实验的目的与产物见表 \ref{tab:exp}。
+
+\begin{table}[H]
+\centering\small
+\caption{实验清单与产物}
+\label{tab:exp}
+\begin{tabularx}{\linewidth}{L{2.8cm} Y L{5.4cm}}
+\toprule
+\textbf{实验} & \textbf{目的} & \textbf{产物} \\
+\midrule
+视觉域内 & FF++ 与 WildDeepfake 的视频级/帧级指标 & \code{runs/wild\_full/eval\_val.json} 等 \\
+音频配置扫描 & 特征、窗长、类别权重、数据规模四组变量 & \code{runs/audio*/eval\_test.json} \\
+跨库泛化 & 双向跨库与两种补救方案 & \code{runs/x\_*.json} 等 \\
+消融 & 时序聚合、融合权重、GEO 信号 & \code{runs/ablation/ablation\_all.json} \\
+鲁棒性 & JPEG 质量与分辨率衰减 & \code{runs/wild\_full/robustness\_val.json} \\
+加速 & 三后端延迟、体积、一致性 & \code{runs/wild\_full/bench.json} \\
+论文复现 & LaDeDa 式 patch 与 SENTRY 式特征 & \code{runs/wild\_patch*/} 等 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==================== 结果与分析 ====================
+\section{结果与分析}
+
+\subsection{视觉分支：域内性能与数据规模效应}
+
+视觉分支的视频级指标如表 \ref{tab:visual} 所示，ROC 曲线见图 \ref{fig:rocwild}。
+
+\begin{table}[H]
+\centering\small
+\caption{视觉分支视频级指标（阈值 0.5）}
+\label{tab:visual}
+\begin{tabularx}{\linewidth}{L{4.4cm} C{1.5cm} C{1.5cm} C{1.6cm} C{1.5cm} C{1.5cm} C{1.5cm}}
+\toprule
+\textbf{训练 / 测试} & \textbf{AUC} & \textbf{EER} & \textbf{ACC} & \textbf{P} & \textbf{R} & \textbf{F1} \\
+\midrule
+WildDeepfake（57{,}348 帧） & \textbf{0.8826} & \textbf{17.02\%} & 0.8166 & 0.8818 & 0.7482 & 0.8095 \\
+FF++ c23（14{,}248 帧） & 0.8380 & 24.42\% & 0.7302 & 0.7955 & 0.6796 & 0.7330 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.56\linewidth]{roc_wild.png}
+\caption{WildDeepfake 验证集 ROC 曲线（视频级）}
+\label{fig:rocwild}
+\end{figure}
+
+WildDeepfake 的帧级指标为 AUC 0.8661、EER 19.91\%，低于视频级 0.8826/17.02\%，说明对 8 帧取均值确实抑制了单帧噪声，聚合是有效的。
+
+\textbf{数据规模的作用。}同一套代码在 WildDeepfake 上从 21 个分片（1{,}432 帧）扩到 1{,}120 个分片（57{,}348 帧），验证集 AUC 从 0.27 提升到 0.88。早期低于随机的表现一度被怀疑是评分方向错误或标签反转，但逐一排查后确认是样本量过小导致的伪相关：模型在极小样本上学到了与批次/序列相关的捷径。这件事的直接结论是：\textbf{在视觉侧，先解决数据量与数据分布，再谈模型和改进}。
+
+\textbf{FF++ 域内只有 0.838 的原因。}其一，仅使用 original 与 Deepfakes 两种来源，伪造方法单一；其二，c23 是强压缩版本，高频伪影被削弱；其三，训练帧只有约 1.1 万，远低于文献的百万级。三项叠加使该结果只能作为"可复现的轻量基线"，而非 SOTA 对标。反过来说，这也解释了为什么在 WildDeepfake（真实世界短视频、伪造方法多样）上反而得到更高的 AUC——任务更难，但训练数据更多、分布更贴近测试分布。
+
+\subsection{音频分支：窗长、特征与类别权重}
+
+各配置的指标对比见表 \ref{tab:audio}，最优配置的 ROC 曲线见图 \ref{fig:rocaudio}。
+
+\begin{table}[H]
+\centering\small
+\caption{音频分支配置对比（ASVspoof 2019 LA）}
+\label{tab:audio}
+\begin{tabularx}{\linewidth}{L{5.6cm} C{1.7cm} C{1.7cm} C{1.7cm} C{1.4cm}}
+\toprule
+\textbf{配置} & \textbf{dev EER} & \textbf{eval AUC} & \textbf{eval EER} & \textbf{F1} \\
+\midrule
+平衡子集 + log-Mel + \textbf{4 s 窗} & 2.08\% & \textbf{0.9744} & \textbf{7.80\%} & 0.8414 \\
+全量 + log-Mel + 4 s（2 epoch 早停） & 2.16\% & 0.9691 & 8.37\% & 0.8005 \\
+全量 + log-Mel + 4 s（5 epoch） & \textbf{1.49\%} & 0.9534 & 11.45\% & 0.6333 \\
+平衡子集 + log-Mel + 1.5 s 窗 & 2.08\% & 0.9469 & 12.22\% & 0.8896 \\
+全量 + log-Mel + 1.5 s + pos\_weight & 2.55\% & 0.9076 & 15.59\% & 0.8732 \\
+全量 + LFCC(20 维) + 1.5 s & 1.37\% & 0.8943 & 17.81\% & 0.7332 \\
+平衡子集 + LFCC(20 维) + 1.5 s & 1.57\% & 0.8912 & 19.44\% & 0.6147 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.56\linewidth]{roc_audio.png}
+\caption{ASVspoof 2019 LA eval 集 ROC 曲线（最优配置）}
+\label{fig:rocaudio}
+\end{figure}
+
+四条结论都与直觉相反，但数据一致：
+
+\begin{enumerate}
+  \item \textbf{分析窗长的收益最大。}1.5 s → 4 s，eval EER 从 12.22\% 降到 7.80\%，而 RTF 仅从 0.002 降到 0.0016。合成语音的声码器伪影是长时、周期性的，短窗内与自然语音的差别不稳定；4 s 窗能覆盖完整的韵律周期，判别性明显更强。
+  \item \textbf{LFCC 反而更差。}20 维线性倒谱 + 全句 CMVN 的 eval EER 为 19.44\%，比 log-Mel 高约 12 个百分点。原因是线性频标压缩了低频包络，而克隆语音的线索恰好在低频段；64 维 Mel 的非线性分辨率在该任务上更合适。
+  \item \textbf{pos\_weight 有害。}spoof 是多数类（约 1:8.8），按 $n_{\text{neg}}/n_{\text{pos}}$ 降权正类，等于削弱对攻击类的学习，eval EER 退化到 15.59\%。在"攻击类占多数"的设定下，常规的类别平衡直觉并不成立。
+  \item \textbf{数据量不是瓶颈。}全量训练让 dev EER 从 2.08\% 降到 1.49\%，但 eval EER 从 7.80\% 恶化到 11.45\%；早停（2 epoch）可回到 8.37\%，仍不及平衡子集。瓶颈是\textbf{未见攻击（A17--A19）的泛化}，而不是样本数量。
+\end{enumerate}
+
+阈值 0.5 时 Precision 为 0.9998、Recall 为 0.7264，说明分数分布偏保守；EER 对应阈值为 0.3374，若按该阈值操作，Precision/Recall 的平衡点会显著优于 0.5。部署时应按业务代价重新标定阈值，而不是沿用 0.5。
+
+\subsection{跨库泛化与补救尝试}
+
+双向跨库结果见表 \ref{tab:cross}，两种补救方案的实测见表 \ref{tab:adapt}。
+
+\begin{table}[H]
+\centering\small
+\caption{视觉跨库泛化（均为视频级）}
+\label{tab:cross}
+\begin{tabularx}{0.78\linewidth}{L{5.4cm} C{1.8cm} C{1.8cm}}
+\toprule
+\textbf{训练 → 测试} & \textbf{AUC} & \textbf{EER} \\
+\midrule
+FF++ → FF++（域内） & 0.8380 & 24.42\% \\
+Wild → Wild（域内） & \textbf{0.8826} & 17.02\% \\
+FF++ → Wild & 0.5905 & 46.54\% \\
+Wild → FF++ & 0.5382 & 45.35\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\caption{跨域补救方案实测}
+\label{tab:adapt}
+\begin{tabularx}{\linewidth}{L{6.0cm} C{2.3cm} C{2.2cm} Y}
+\toprule
+\textbf{方法} & \textbf{目标域 AUC} & \textbf{源域 AUC} & \textbf{结论} \\
+\midrule
+基线（FF++ → Wild） & 0.5905 & 0.8380 & — \\
+测试时 BN 自适应（仅目标域，60 step） & 0.6203 & 0.5563 & 灾难性遗忘 \\
+BN 自适应（源域混合 50\%，动量 0.01） & 0.6044 & 0.8469 & 保源域，收益仅 +0.014 \\
+跨域增强重训（高频扰动 + 二次转码 + 色度噪声） & 0.5181 & 0.8111 & 反向恶化 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+双向跨库都掉到 0.54--0.59，接近随机。这是该领域的典型域偏移：压缩方式（c23 单次 h264 对比社交平台多次转码）、人脸尺度与来源人群、伪造方法全部改变，帧级监督加 ImageNet 预训练学到的判别边界不迁移。
+
+两种常规补救都失败，且失败机制可定位。BN 自适应只更新统计量，等于把特征分布强行拉到目标域，源域性能随之崩塌（0.838 → 0.556）；混合源域能保住源域，但目标域只涨 1.4 个点。通用图像增强更糟：高频扰动破坏了模型依赖的伪影线索，模型转而依赖压缩块效应等更不迁移的"捷径"，目标域 recall 从 0.227 跌到 0.051。这说明\textbf{通用增强不等于域泛化}，有效做法必须针对生成伪影本身设计。
+
+\subsection{消融实验}
+
+三组消融的结果见表 \ref{tab:ablation}。
+
+\begin{table}[H]
+\centering\small
+\caption{消融结果}
+\label{tab:ablation}
+\begin{tabularx}{\linewidth}{L{2.4cm} L{4.8cm} Y}
+\toprule
+\textbf{消融项} & \textbf{设置} & \textbf{结果与说明} \\
+\midrule
+时序聚合 & mean vs attention & mean AUC 0.8047 / EER 25.0\%，attention 0.7578 / 25.0\%；合成冒烟集，仅验证实现 \\
+融合权重 & 0.8/0.2、0.5/0.5、0.2/0.8 & 0.5/0.5 时视觉 0.9 + 音频 0.85 → 0.875；视觉 0.9 + 音频 0.1（冲突）→ 0.50；单模态缺失权重自动归一化 \\
+GEO 信号 & provenance $\times$ duplication 3$\times$3 网格 & 同一伪造概率下，来源凭证由"完备"变为"缺失 + 高重复"，trust 由 0.93 降至 0.63（降幅 0.30） \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+时序聚合的消融是在合成冒烟集上做的，只能说明两种实现的接口与行为正确，不能作为精度结论；真实数据上的聚合对比需要按视频重新评测，列入后续工作。融合与 GEO 的结论是可靠的，因为它们不依赖检测精度，只依赖融合公式本身：冲突输入被平均掉（0.9 与 0.1 得 0.5）是概率级融合的固有行为，这也是 8.1 节把"特征级融合"列为改进方向的原因。
+
+\subsection{鲁棒性}
+
+JPEG 与分辨率两组结果分别见表 \ref{tab:jpeg} 与表 \ref{tab:resize}，曲线见图 \ref{fig:robust}。
+
+\begin{table}[H]
+\centering\small
+\caption{JPEG 压缩鲁棒性（WildDeepfake 200 序列，基线 AUC 0.8831）}
+\label{tab:jpeg}
+\begin{tabularx}{0.92\linewidth}{L{3.2cm} C{1.5cm} C{1.5cm} C{1.5cm} C{1.5cm} C{1.5cm}}
+\toprule
+\textbf{指标} & \textbf{95} & \textbf{75} & \textbf{50} & \textbf{30} & \textbf{10} \\
+\midrule
+AUC & 0.8804 & 0.8798 & 0.8819 & 0.8760 & \textbf{0.7796} \\
+EER & 19.00\% & 19.00\% & 18.00\% & 18.00\% & 30.00\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\caption{分辨率衰减鲁棒性（下采样后再上采样）}
+\label{tab:resize}
+\begin{tabularx}{0.92\linewidth}{L{3.6cm} C{1.4cm} C{1.4cm} C{1.4cm} C{1.4cm} C{1.4cm}}
+\toprule
+\textbf{指标} & \textbf{$\times$1.0} & \textbf{$\times$0.75} & \textbf{$\times$0.5} & \textbf{$\times$0.35} & \textbf{$\times$0.25} \\
+\midrule
+AUC & 0.8831 & 0.8795 & 0.8536 & 0.8210 & \textbf{0.8040} \\
+EER & 14.00\% & 18.00\% & 21.00\% & 24.00\% & 27.00\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{robustness_wild.png}
+\caption{JPEG 质量与分辨率衰减曲线}
+\label{fig:robust}
+\end{figure}
+
+JPEG 在 $q\ge30$ 时几乎无损（AUC 降幅小于 0.01），只有 $q=10$ 才明显退化（$-0.10$）；分辨率降到 1/4 时 AUC 仍有 0.80。营销分发链路的常见压缩（$q$ 50--90、720p 以下）落在安全区间内。值得注意的是，分辨率衰减带来的损失是单调且平缓的，而 JPEG 在低质量端是断崖式的——这与模型依赖的线索类型一致：块效应在极低质量下会淹没伪造伪影。
+
+\subsection{实时性}
+
+三种后端的延迟与体积对比见表 \ref{tab:bench}。
+
+\begin{table}[H]
+\centering\small
+\caption{视觉模型三后端延迟与体积（efficientnet\_b0，8 帧/次）}
+\label{tab:bench}
+\begin{tabularx}{\linewidth}{L{4.2cm} C{1.5cm} C{1.5cm} C{2.0cm} Y}
+\toprule
+\textbf{后端} & \textbf{p50} & \textbf{p95} & \textbf{模型体积} & \textbf{设备} \\
+\midrule
+PyTorch fp32 & \textbf{9.4 ms} & 9.9 ms & — & CUDA \\
+ONNX fp32 & 47.1 ms & 52.8 ms & 16.02 MB & CPU EP \\
+ONNX INT8（静态 QDQ） & 35.3 ms & 42.1 ms & \textbf{4.85 MB} & CPU EP \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+端到端（含人脸裁剪、归一化、时序聚合，不含 HTTP 与视频解码）8 帧平均 25.2 ms、p50 24.0 ms，折合单帧 3.0 ms、约 334 FPS；模型参数 4.01 M、FLOPs 0.385 G、峰值显存 112 MB。ONNX fp32 与 PyTorch 的最大偏差为 $1.6\times10^{-6}$，数值上等价。
+
+需要区分三组数字：模型前向 9.4 ms（8 帧 batch，GPU）、端到端 24.0 ms（含预处理与聚合）、Web 接口实测约 48--52 ms（单张，含 HTTP、图片解码与 Haar 人脸检测）。三者之间的差额说明\textbf{系统瓶颈在预处理与 IO，而不是模型}；如果要继续优化延迟，优先做人脸检测的裁剪与缓存，而不是换更大的骨干或更激进的量化。
+
+INT8 的收益是"体积换速度"：4.85 MB 的模型可以在无 GPU 的边缘设备上常驻，35.3 ms/8 帧仍满足实时要求。音频侧则相反：0.24 MB 的模型量化后从 0.42 ms 涨到 1.94 ms，说明小模型不适合权重量化。
+
+\subsection{参考论文复现}
+
+复现结果见表 \ref{tab:repro}。
+
+\begin{table}[H]
+\centering\small
+\caption{两条论文路线的复现结果}
+\label{tab:repro}
+\begin{tabularx}{\linewidth}{L{5.2cm} C{2.0cm} C{1.6cm} C{1.6cm}}
+\toprule
+\textbf{方案} & \textbf{参数量} & \textbf{AUC} & \textbf{EER} \\
+\midrule
+全局 CNN（基线） & 4.01 M & \textbf{0.8826} & \textbf{17.02\%} \\
+LaDeDa 式 patch（从零训练） & \textbf{0.09 M} & 0.6827 & 36.44\% \\
+patch + 教师蒸馏 & 0.09 M & 0.6934 & 35.90\% \\
+全局 + patch 平均集成 & — & 0.8744 & 17.29\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+LaDeDa\cite{ladeda} 的核心是"小感受野 patch 打分 + 均值池化"，我们按 32$\times$32 patch、stride 16（每帧 49 个 patch）、4 层卷积复现，参数量只有基线的 1/45，但 AUC 掉到 0.683。蒸馏只带来 +0.010，原因可以定位：统计教师模型对 51{,}068 帧的输出，\textbf{94\% 落在 $<0.01$ 或 $>0.99$}，软标签已经退化为硬标签，没有"暗知识"可迁移。LaDeDa 的蒸馏有效前提是教师输出具有灰度信息，而本项目的教师已经高度饱和。
+
+SENTRY\cite{sentry} 式音频检测器按整数提升小波 + 小波包能量 + Walsh--Hadamard 序列谱 + 波形微统计实现，共 49 维特征，分类器为 HistGradientBoosting 加仅用真实语音训练的 Mahalanobis 离群检测。验证集 EER 11.46\%、eval EER 16.65\%，明显劣于 log-Mel CNN 的 7.80\%；纯 CPU 延迟 21.7 ms，也未优于 CNN 的 10.4 ms。差距来自特征本身：49 维手工统计量丢失了声码器伪影的时频细节。
+
+此外，工作区提供的第三篇论文 SFMFNet 经核对是\textbf{同名不同文}——该 PDF 为超声心动图左心室分割，与开题报告引用的实时深度伪造检测 SFMFNet 无关，因此只借鉴了"小波高低频分离"的思路，未作为独立模块实现。这里如实说明，以免在报告中把不相关的复现写成成果。
+
+\subsection{结果小结}
+
+\begin{enumerate}
+  \item 视觉侧决定性的变量是数据规模与分布，而不是骨干：同一代码从 1{,}432 帧到 57{,}348 帧，AUC 从 0.27 到 0.88。
+  \item 音频侧决定性的变量是分析窗长与特征类型：4 s log-Mel 比 1.5 s LFCC 的 eval EER 低 11.6 个百分点。
+  \item 跨库泛化是最大缺口：双向 AUC 0.54--0.59，常规自适应与增强均无效，需要专门的域泛化方法。
+  \item 实时性已经达标且瓶颈不在模型：模型 9.4 ms/8 帧，端到端 24.0 ms，接口 48--52 ms。
+  \item 降低部署成本的两条路线（patch 模型、手工特征）在本数据上以精度为代价，应表述为"可选分支"而非"改进"。
+\end{enumerate}
+
+% ==================== 系统展示 ====================
+\section{系统展示}
+
+\subsection{实时检测界面}
+
+图 \ref{fig:webfake} 为一张 WildDeepfake 验证集伪造帧的检测结果：伪造概率 100.0\%、判决 fake；由于 GEO 滑杆设置为 provenance 0.80、duplication 0.20，可信评分为 24.0\%，界面同时给出融合分解（视觉 100.0\%、音频缺失、GEO 惩罚 20.0\%）与降级提示"audio 模态无输出，融合权重重新归一化"。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.94\linewidth]{web_detect_fake.png}
+\caption{实时检测界面：伪造帧检测结果（含融合分解与降级提示）}
+\label{fig:webfake}
+\end{figure}
+
+图 \ref{fig:webreal} 为同一模型的真实帧结果：伪造概率 0.1\%、判决 real、可信评分 93.9\%。两张图并置可以看出评分分布是双峰的，中间地带很窄，这与 5.2 节"教师输出 94\% 饱和"的观察一致。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.94\linewidth]{web_detect_real.png}
+\caption{实时检测界面：真实帧检测结果}
+\label{fig:webreal}
+\end{figure}
+
+图 \ref{fig:webvideo} 为视频模式：上传 8 帧序列后，界面按帧给出伪造概率柱状图（8 帧均高于 0.99），并显示"cuda · 8 帧 · 26.21 ms/帧"。视频模式支持设置抽帧数量（1--16）与附加音轨，若同时上传音频，融合层会把视觉与音频概率加权。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.94\linewidth]{web_detect_video.png}
+\caption{实时检测界面：视频逐帧概率与融合结果}
+\label{fig:webvideo}
+\end{figure}
+
+\subsection{实验看板}
+
+实验看板直接读取 \code{runs/} 下的产物，无需手工填表。图 \ref{fig:dash1} 为 \code{wild\_full} 实验的 KPI 区：视频级 AUC 0.8826、EER 17.02\%、ACC 81.66\%、P 88.18\%、R 74.82\%、F1 80.95\%，下方为帧级指标；再往下是训练损失、验证 AUC/EER、JPEG 与分辨率鲁棒性曲线、后端延迟对比与 GEO 消融。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.94\linewidth]{web_dash_top.png}
+\caption{实验看板：KPI、训练曲线与鲁棒性曲线}
+\label{fig:dash1}
+\end{figure}
+
+图 \ref{fig:dash2} 展示看板下半部分：跨库泛化表、融合权重消融表与离线图表画廊。所有数字均来自 \code{eval\_*.json} / \code{bench.json} / \code{robustness\_*.json}，与第 5 章表格一一对应，避免"报告数字与代码产物不一致"的问题。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.94\linewidth]{web_dash_tables.png}
+\caption{实验看板：跨库泛化、融合权重消融与离线图表}
+\label{fig:dash2}
+\end{figure}
+
+\subsection{接口示例}
+
+主要接口见表 \ref{tab:api}。
+
+\begin{table}[H]
+\centering\small
+\caption{主要接口}
+\label{tab:api}
+\begin{tabularx}{\linewidth}{L{4.8cm} Y}
+\toprule
+\textbf{接口} & \textbf{说明} \\
+\midrule
+\code{GET /healthz} & 设备、骨干、阈值、音频模块与权重状态 \\
+\code{POST /predict/image} & 上传图片，可选 \code{provenance}/\code{duplication}；返回概率、判决、可信评分、逐帧得分 \\
+\code{POST /predict/video} & 上传视频，可选 \code{num\_frames} 与音轨 \code{audio} 做融合 \\
+\code{POST /predict/audio} & 上传音频，块级流式推理后聚合 \\
+\code{GET /api/runs} & 实验列表与主指标摘要 \\
+\code{GET /api/runs/\{name\}} & 单个实验的评测、训练曲线、基准与鲁棒性 \\
+\code{GET /api/analysis} & 跨库表、消融数据与离线图表清单 \\
+\code{GET /ui/} & 静态单页控制台 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+一次真实的图片检测响应如下（已截断）：
+
+\begin{Verbatim}[fontsize=\small,breaklines=true]
+{
+  "fake_prob": 0.99997, "verdict": "fake", "trust_score": 0.2400,
+  "frame_probs": [0.99997], "num_frames": 1,
+  "latency_ms": 52.1, "per_frame_ms": 52.1, "device": "cuda",
+  "fusion": {
+    "fake_prob": 0.999967, "trust_score": 0.240023, "verdict": "fake",
+    "components": {"visual": 0.999967, "geo_penalty": 0.2},
+    "notes": ["audio 模态无输出，融合权重重新归一化"]
+  }
+}
+\end{Verbatim}
+
+接口层还处理了一个容易遗漏的状态：当音频权重文件缺失时，\code{/predict/video} 不会报错，而是返回视觉单模态结果并在 \code{notes} 中说明；只有在用户显式请求纯音频检测且权重缺失时才返回 503。这样前端在任何部署状态下都能给出可用结果。
+
+% ==================== 特色 ====================
+\section{项目特色与创新点}
+
+\subsection{把业务信号与检测概率解耦}
+
+现有检测系统通常只输出一个伪造概率，运营侧无法区分"模型不确定"与"内容来源不可信"。本项目把 GEO 元数据（来源凭证、内容重复度）作为独立维度引入，形成可解释的二维决策：检测概率回答"像不像合成的"，可信评分回答"这条营销内容该不该用"。两者解耦的好处是业务规则可调（调整 $\alpha$、$w_p$、$w_d$ 即可），不需要重训模型；代价是这两个信号目前仍由人工设定权重，尚未从数据中学得。
+
+\subsection{全链路可复现}
+
+从数据准备到 Web 展示，每一步都有脚本、配置与 JSON 产物：训练日志、评测指标、基准延迟、鲁棒性曲线、消融结果统一落盘，看板直接读取。报告中每一张结果表都能在 \code{runs/} 下找到对应文件（5 章各表已标注），复现命令见附录 A。这一点在课程项目中比多刷几个点更有价值——它让"结果"变成可审计的对象。
+
+\subsection{把负结果当作正式产出}
+
+跨库失效、BN 自适应灾难性遗忘、通用增强反向恶化、小模型量化变慢、蒸馏因教师饱和而失效——这些都没有被隐藏，而是作为结论记录，并给出机制解释。对后续工作而言，"哪条路走不通、为什么走不通"和"哪条路有效"同样重要。
+
+\subsection{面向落地的轻量部署}
+
+视觉 4.01 M 参数、音频 60.5 k 参数，INT8 后视觉模型 4.85 MB；推理可在纯 CPU 上以 35.3 ms/8 帧运行；Web 端零依赖、断网可用。整套系统在一台 8 GB 显存的笔记本上完成训练与演示，部署门槛低。
+
+\subsection{与开题目标的对照}
+
+开题目标与最终成果的对照见表 \ref{tab:goal}。
+
+\begin{table}[H]
+\centering\small
+\caption{开题目标与结题成果对照}
+\label{tab:goal}
+\begin{tabularx}{\linewidth}{L{4.4cm} L{5.2cm} Y}
+\toprule
+\textbf{开题目标} & \textbf{实测结果} & \textbf{结论} \\
+\midrule
+图像帧级延迟 $<$100 ms & 端到端 3.0 ms/帧（24.0 ms / 8 帧，GPU） & 达标，约 30 倍余量 \\
+音频延迟 50--200 ms & 10.4 ms/条，RTF 0.0025 & 达标 \\
+INT8 量化 + ONNX 加速 & 视觉 1.34$\times$、体积 16.02 → 4.85 MB；音频无收益 & 部分达标，原因已定位 \\
+视觉 AUC $\ge$ 0.85 & WildDeepfake 0.8826；FF++ 0.8380 & 主数据集达标，FF++ 略低 \\
+音频 eval EER $\le$ 10\% & 7.80\% & 达标 \\
+跨库泛化 & 双向 0.54--0.59 & \textbf{未达标}，列为最大缺口 \\
+多模态联合指标 & 素材不同源，仅接口级联调 & \textbf{未完成}，需同源数据 \\
+Web 可视化 & 实时检测 + 实验看板 + REST API & 达标 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==================== 问题与改进 ====================
+\section{存在问题与改进方向}
+
+\subsection{当前局限}
+
+\begin{enumerate}
+  \item \textbf{跨库泛化是最大缺口。}FF++ 与 WildDeepfake 双向 AUC 仅 0.54--0.59，已尝试的 BN 自适应与通用增强均无效甚至反向。这说明模型学到的判别边界高度依赖训练域的压缩方式、人脸尺度与伪造方法。
+  \item \textbf{融合仍是概率级。}开题报告 3.3 写的是"跨模态特征融合"，实际实现为概率加权，融合权重人工设定；且视觉与音频来自不同数据集，无法给出真实的多模态联合指标。
+  \item \textbf{视觉未对标 SOTA。}FF++ 域内 0.838 属轻量基线，未与他人方法在同一协议下比较；WildDeepfake 上也未与 LaDeDa 原文结果对齐（其训练规模与协议不同）。
+  \item \textbf{音频落后主流。}eval EER 7.80\% 对比 AASIST 类方法（约 1\%--3\%）仍有 5--8 个百分点差距，且未使用 RawBoost 等攻击增广。
+  \item \textbf{实验规模有限。}除音频配置扫描外，多数实验只跑一次，没有置信区间；时序聚合消融基于合成数据，只能验证实现。
+  \item \textbf{交互仍是单素材。}Web 端没有批量上传、人工复核回写、多用户与鉴权，也没有把融合链路做成可拖拽的实验配置台。
+\end{enumerate}
+
+\subsection{改进方向}
+
+\begin{enumerate}
+  \item \textbf{域泛化：}针对生成伪影设计频域解耦（高低频分离后分别对齐）、攻击方法增广（不同换脸/声码器组合）与更强自监督前端；跨库评测固定协议，避免"调参式泛化"。
+  \item \textbf{音频前端升级：}引入 AASIST 类的图注意力结构或 RawBoost 增广，目标把 eval EER 压到 3\% 以内，同时保持 CPU 可运行。
+  \item \textbf{融合升级：}在特征级做跨模态对齐，并用同一批多模态素材（同时含人脸与语音的营销视频）训练融合层，给出真实的联合指标。
+  \item \textbf{工程化：}接入 TensorRT 与同设备对比、增加批量上传与人工复核队列、把看板扩展为实验配置台（从 JSON 生成对比组）。
+  \item \textbf{评测规范：}多次重复实验并报告均值与标准差，补充置信区间；在 FF++ 上补齐四种伪造方法，给出与文献可比的结果。
+\end{enumerate}
+
+% ==================== 总结 ====================
+\section{总结}
+
+本项目按开题报告的技术路线，完成了 GEO 营销场景下实时深度伪造检测的最小可运行系统：视觉分支在 WildDeepfake 全量数据上达到视频级 AUC 0.8826 / EER 17.02\%，音频分支在 ASVspoof 2019 LA 未见攻击集上达到 AUC 0.9744 / EER 7.80\%，融合层把检测概率与 GEO 可信评分解耦，实时引擎在 8 帧端到端 24.0 ms 内完成推理，并通过 ONNX INT8 把模型压到 4.85 MB。系统配套 FastAPI 接口与零依赖的 Web 控制台，实时检测与实验看板均可直接演示。
+
+更重要的是，项目把"怎么做"和"哪里做不通"都记录了下来：数据规模对视觉检测的决定性作用、窗长一致性对流式音频检测的决定性作用、跨库泛化的系统性失败、小模型量化的反例、以及两条论文路线在本数据上的精度代价。这些结论共同指向一个判断：本任务的下一步不在模型容量，而在\textbf{跨域/未见攻击的泛化方法}与\textbf{同源多模态数据}。
+
+% ==================== 参考文献 ====================
+\begin{thebibliography}{99}
+\addcontentsline{toc}{section}{参考文献}
+
+\bibitem{ffpp} Rössler A, Cozzolino D, Verdoliva L, et al. FaceForensics++: Learning to detect manipulated facial images[C]//Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV). 2019: 1-11.
+
+\bibitem{celebdf} Li Y, Yang X, Sun P, et al. Celeb-DF: A large-scale challenging dataset for deepfake forensics[C]//Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR). 2020: 3207-3216.
+
+\bibitem{wild} Zi B, Chang M, Chen J, et al. WildDeepfake: A challenging real-world dataset for deepfake detection[C]//Proceedings of the 28th ACM International Conference on Multimedia. 2020: 2382-2390.
+
+\bibitem{asvspoof} Wang X, Yamagishi J, Todisco M, et al. ASVspoof 2019: A large-scale public database of synthesized, converted and replayed speech[J]. Computer Speech \& Language, 2020, 64: 101114.
+
+\bibitem{aasist} Jung J, Heo H, Tak H, et al. AASIST: Audio anti-spoofing using integrated spectro-temporal graph attention networks[C]//IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP). 2022: 6367-6371.
+
+\bibitem{ladeda} Cavia B, et al. Real-time deepfake detection in the real-world[EB/OL]. arXiv:2406.09398, 2024.
+
+\bibitem{sentry} Banerjee S, et al. SENTRY: Streaming edge network trust engine[EB/OL]. arXiv:2610.24468, 2026.
+
+\bibitem{effnet} Tan M, Le Q V. EfficientNet: Rethinking model scaling for convolutional neural networks[C]//International Conference on Machine Learning (ICML). 2019: 6105-6114.
+
+\bibitem{adamw} Loshchilov I, Hutter F. Decoupled weight decay regularization[C]//International Conference on Learning Representations (ICLR). 2019.
+
+\bibitem{quant} Jacob B, Kligys S, Chen B, et al. Quantization and training of neural networks for efficient integer-arithmetic-only inference[C]//Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR). 2018: 2704-2713.
+
+\bibitem{c2pa} Coalition for Content Provenance and Authenticity. C2PA technical specification[Z]. 2024.
+
+\bibitem{timm} Wightman R. PyTorch Image Models (timm)[CP/OL]. 2024.\\
+\mbox{\url{https://github.com/huggingface/pytorch-image-models}}.
+
+\bibitem{onnx} ONNX Runtime developers. ONNX Runtime documentation[EB/OL]. \mbox{\url{https://onnxruntime.ai}}.
+
+\bibitem{kaiti} 项目组. GEO 营销场景下的实时深度伪造检测开题报告[R]. 2026.
+
+\end{thebibliography}
+
+% ==================== 附录 ====================
+\appendix
+
+\section{复现命令}
+
+\begin{Verbatim}[fontsize=\small,breaklines=true]
+# 数据准备
+python scripts/download_ffpp.py --root /home/ddl/data/ffpp \
+    --methods original,Deepfakes --limit 800 --workers 16
+python scripts/build_manifest.py --root /home/ddl/data/ffpp \
+    --layout ff++v2 --out data/ffpp/manifest.csv --frames-per-video 8
+python scripts/prepare_wilddeepfake.py --out data/wild --train-shards -1 \
+    --test-shards -1 --max-seqs 0 --max-frames 8 --workers 12
+python scripts/prepare_asvspoof.py --subset LA --out data/asvspoof
+python scripts/prepare_asvspoof.py --subset LA --max-per-class 2580 \
+    --out data/asvspoof_bal
+
+# 训练
+python scripts/train.py --manifest data/wild/manifest.csv \
+    --out runs/wild_full --epochs 5 --pretrained --batch-size 64
+python scripts/train_audio.py --manifest data/asvspoof_bal/manifest.csv \
+    --out runs/audio --epochs 6 --feature logmel --pos-weight none \
+    --duration 4.0 --window-s 4.0 --hop-s 2.0
+
+# 评测与基准
+python scripts/evaluate.py --ckpt runs/wild_full/best.pt \
+    --manifest data/wild/manifest.csv --split val
+python scripts/evaluate_audio.py --ckpt runs/audio/best.pt \
+    --manifest data/asvspoof/manifest.csv --split test --sample 10000
+python scripts/benchmark.py --modality visual --ckpt runs/wild_full/best.pt \
+    --onnx runs/wild_full/model.onnx --onnx-int8 runs/wild_full/model.int8.onnx
+
+# 消融、鲁棒性与可视化
+python scripts/ablation.py --exp all --manifest data/dummy/manifest.csv \
+    --out runs/ablation
+python scripts/robustness.py --ckpt runs/wild_full/best.pt \
+    --manifest data/wild/manifest.csv --split val --max-videos 200
+python scripts/visualize.py --eval-json runs/wild_full/eval_val.json \
+    --robustness-json runs/wild_full/robustness_val.json \
+    --out runs/figures/wild_full
+
+# 启动服务（Web 控制台位于 http://127.0.0.1:8000/ui/）
+python -m geo_deepfake.api.server --config configs/default.yaml \
+    --ckpt runs/wild_full/best.pt
+\end{Verbatim}
+
+\section{成员分工}
+
+具体分工见表 \ref{tab:division}。
+
+\begin{table}[H]
+\centering\small
+\caption{成员分工（请按实际情况调整）}
+\label{tab:division}
+\begin{tabularx}{\linewidth}{C{2.6cm} Y}
+\toprule
+\textbf{成员} & \textbf{主要工作} \\
+\midrule
+宁宇杭 & 视觉分支：人脸裁剪与抽帧、EfficientNet 训练、FF++/WildDeepfake 数据准备与评测 \\
+李懿 & 音频分支：log-Mel 前端与流式分块、音频模型训练、ASVspoof 配置扫描与评测 \\
+丁林 & 融合与 GEO 可信评分、ONNX/INT8 推理引擎、FastAPI 接口与 Web 看板 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}
